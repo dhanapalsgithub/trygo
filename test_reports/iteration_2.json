@@ -1,0 +1,22 @@
+{
+  "summary": "Retest of the iteration 1 fixes plus a light regression. Backend: 14/14 pytest pass. This includes the new TestDocOwnership test, which checks that compliance/license and vehicles/{id}/documents return 400 for another driver's file, an external URL, a missing file, 'seed' and a ../ path, and return 200 with the value stored for the driver's own /api/files/... upload. Frontend (390x844): (1) HIGH cache-leak fix verified. The demo driver's compliance showed TN0120190001234 / 2027-12-04. After logout and a new driver registration with the demo OTP in the same session, the new driver's compliance form was empty and showed 'Not submitted'. (2) The shipper load detail shows load-payments-not-ready ('Payments will be enabled once Razorpay keys are added'), and the pay-advance and pay-full buttons are absent. (3) In admin settings, the marketplace switch (hit box 64x48) opens mode-confirm-sheet. Cancel leaves the mode as Manual. Confirm switches it to Automated, and toggling back with confirm restores Manual. The platform was left in manual mode. (4) Tabs render on web after the import change to expo-router/native-tabs, which is a valid package export. (5) Regression passed: shipper posted a load via the UI (quote 20,950), admin assigned the demo driver, and the driver went through reached pickup → loaded → in transit → arrived. A wrong delivery OTP was rejected, the correct OTP gave Delivered, and the payout was shown. No page errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_trygo_api.py", "/app/test_reports/pytest/pytest_results_iter2.xml", "/app/backend/tests/cleanup_ui_run.py"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Optional: the demo driver's seeded docs use the value 'seed'. If that driver resubmits the licence without rescanning, the request now gets a 400 ('Please scan or upload the document again'). This is acceptable, but the button could be disabled when licUrl === 'seed'.",
+    "Observation: in manual mode, commission is 0 (payout = full fare), and the assign sheet allows assigning an Offline driver. These look intentional; confirm they match the business rules."
+  ],
+  "updated_files": ["/app/backend/tests/test_trygo_api.py (added TestDocOwnership + files cleanup)", "/app/backend/tests/cleanup_ui_run.py (ids for this run)"],
+  "success_rate": {"backend": "100% (14/14)", "frontend": "100% (5/5 flows)"},
+  "seed_data_creation": "Created and then deleted by id: UI load a4c135b8-0326-4f7f-839f-a5cceccb26cd and its ledger entry, and TEST_UIDriver 177ab4d5-6f4c-4667-98d5-b4edd0820283. The demo driver's wallet was restored to 0 and its vehicle set offline. The mode is back to manual. Pytest cleans up its own data by id.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run with: export EXPO_PUBLIC_BACKEND_URL=... && pytest /app/backend/tests/test_trygo_api.py -n0. Run it serially because it toggles the global mode. Tabs stay mounted on web, so scope card selectors to the screen (e.g. '[data-testid=loads-screen] [data-testid=load-card-ID]'). The driver's assigned loads are under loads-scope-active. Sheets slide in: wait about 1s after a sheet appears before clicking its buttons. A new driver is routed straight to /compliance after registration. The delivery OTP has 4 digits and can be read via GET /api/loads/{id} as the shipper."
+}

@@ -1,27 +1,37 @@
 {
   "expo": {
-    "name": "frontend",
+    "name": "TryGo",
     "slug": "frontend",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "frontend",
-    "userInterfaceStyle": "automatic",
+    "scheme": "trygo",
+    "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.emergent.trygo.bq769s"
+      "bundleIdentifier": "com.emergent.trygo.bq769s",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Scan documents and GPS device QR codes",
+        "NSPhotoLibraryUsageDescription": "Upload document photos for verification",
+        "NSLocationWhenInUseUsageDescription": "Share lorry location with dispatch and SOS"
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#000000"
+        "backgroundColor": "#FFFFFF"
       },
-      "package": "com.emergent.trygo.bq769s"
+      "package": "com.emergent.trygo.bq769s",
+      "permissions": ["CAMERA", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"]
     },
     "web": {
       "bundler": "metro",
       "output": "single",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/favicon.png",
+      "name": "TryGo",
+      "shortName": "TryGo",
+      "themeColor": "#EA580C",
+      "backgroundColor": "#FFFFFF"
     },
     "plugins": [
       "expo-router",
@@ -29,19 +39,22 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-image.png",
-          "imageWidth": 200,
+          "imageWidth": 240,
           "resizeMode": "contain",
-          "backgroundColor": "#000000"
+          "backgroundColor": "#FFFFFF"
         }
       ],
       "expo-font",
       "expo-image",
       "expo-secure-store",
       "expo-web-browser",
-      "expo-status-bar"
+      "expo-status-bar",
+      ["expo-camera", { "cameraPermission": "Scan documents and GPS device QR codes" }],
+      ["expo-image-picker", { "photosPermission": "Upload document photos for verification", "cameraPermission": "Scan documents and GPS device QR codes" }],
+      ["expo-location", { "locationWhenInUsePermission": "Share lorry location with dispatch and SOS" }]
     ],
     "experiments": {
-      "typedRoutes": true
+      "typedRoutes": false
     }
   }
 }

@@ -1,108 +1,131 @@
 import asyncio
-from contextlib import suppress
-from fastapi import FastAPI, APIRouter, Query
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo import ASCENDING, DESCENDING, IndexModel
-import os
 import logging
-from pathlib import Path
-from pydantic import BaseModel, Field
-from typing import List
-import uuid
-from datetime import datetime, timezone
+import os
+from contextlib import suppress
+from datetime import timedelta
 
+from fastapi import FastAPI
+from pymongo import ASCENDING, DESCENDING, IndexModel
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.cors import CORSMiddleware
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+from core import DEFAULT_FARE_RULES, DEFAULT_SETTINGS, db, client, hash_password, init_storage, now, now_iso, verify_password
+from routes_admin import router as admin_router
+from routes_auth import new_user_doc, router as auth_router
+from routes_compliance import router as compliance_router, run_expiry_check
+from routes_loads import router as loads_router
+from routes_payments import router as payments_router
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
 
-# One entry per collection: every field a route filters, sorts or dedupes on. Add the index in the same edit as the query.
 INDEXES: dict[str, list[IndexModel]] = {
-    "status_checks": [
-        IndexModel([("id", ASCENDING)], name="id", unique=True),
-        IndexModel([("timestamp", DESCENDING)], name="timestamp_desc"),
-    ],
+    "users": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("phone", ASCENDING)], name="phone", unique=True), IndexModel([("role", ASCENDING), ("verification_status", ASCENDING)], name="role_status")],
+    "vehicles": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("owner_id", ASCENDING)], name="owner"), IndexModel([("vehicle_number", ASCENDING)], name="number", unique=True), IndexModel([("verification_status", ASCENDING)], name="vstatus")],
+    "loads": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("shipper_id", ASCENDING), ("created_at", DESCENDING)], name="shipper"), IndexModel([("assigned_driver_id", ASCENDING), ("status", ASCENDING)], name="driver_status"), IndexModel([("status", ASCENDING), ("created_at", DESCENDING)], name="status")],
+    "payments_ledger": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("razorpay_order_id", ASCENDING)], name="order", sparse=True), IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user")],
+    "sms_logs": [IndexModel([("sent_at", DESCENDING)], name="sent_at")],
+    "otp_codes": [IndexModel([("phone", ASCENDING), ("purpose", ASCENDING), ("created_at", DESCENDING)], name="phone_purpose")],
+    "phone_verifications": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "login_attempts": [IndexModel([("phone", ASCENDING)], name="phone", unique=True)],
+    "files": [IndexModel([("path", ASCENDING)], name="path", unique=True)],
+    "notifications": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user")],
+    "sos_alerts": [IndexModel([("status", ASCENDING), ("created_at", DESCENDING)], name="status")],
+    "fare_rules": [IndexModel([("vehicle_type", ASCENDING)], name="vehicle_type", unique=True)],
+    "webhook_events": [IndexModel([("event_id", ASCENDING)], name="event_id", unique=True)],
+    "platform_settings": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
 }
 
 
 async def ensure_indexes() -> None:
     for collection, models in INDEXES.items():
-        for model in models:  # one at a time so a bad spec skips only itself
+        for model in models:
             try:
                 await db[collection].create_indexes([model])
-            except Exception as exc:  # never block boot on an index; the log line names what to fix
-                logging.getLogger(__name__).error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
+            except Exception as exc:
+                logger.error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
 
-# Create the main app without a prefix
-app = FastAPI()
 
-# Probe endpoint for the deployer and pod health checks: root-level (not /api), no DB call.
+async def seed() -> None:
+    await db.platform_settings.update_one({"id": "global"}, {"$setOnInsert": {**DEFAULT_SETTINGS, "updated_at": now_iso()}}, upsert=True)
+    for rule in DEFAULT_FARE_RULES:
+        await db.fare_rules.update_one({"vehicle_type": rule["vehicle_type"]}, {"$setOnInsert": {**rule, "id": rule["vehicle_type"], "updated_at": now_iso()}}, upsert=True)
+    admin_phone, admin_pw = os.environ["ADMIN_PHONE"], os.environ["ADMIN_PASSWORD"]
+    existing = await db.users.find_one({"phone": admin_phone})
+    if not existing:
+        await db.users.insert_one(new_user_doc("TryGo Admin", admin_phone, "ADMIN", admin_pw))
+    elif not verify_password(admin_pw, existing["password_hash"]):
+        await db.users.update_one({"phone": admin_phone}, {"$set": {"password_hash": hash_password(admin_pw), "role": "ADMIN"}})
+    # Demo accounts so every role can be explored right away
+    demo = [("Ravi Traders", "+919000000002", "SHIPPER", "Shipper@123"), ("Murugan K", "+919000000003", "DRIVER", "Driver@123")]
+    for name, phone, role, pw in demo:
+        if await db.users.find_one({"phone": phone}, {"_id": 1}):
+            continue
+        u = new_user_doc(name, phone, role, pw)
+        if role == "DRIVER":
+            exp = (now() + timedelta(days=365)).date().isoformat()
+            u.update(license_number="TN0120190001234", license_expiry=exp, verification_status="VERIFIED", is_verified=True)
+            await db.vehicles.insert_one({
+                "id": "demo-vehicle-1", "owner_id": u["id"], "vehicle_number": "TN01AB1234", "vehicle_type": "TRUCK_14FT", "capacity_tons": 7,
+                "rc_doc_url": "seed", "permit_doc_url": "seed", "permit_expiry": exp, "insurance_doc_url": "seed", "insurance_expiry": exp,
+                "fc_doc_url": "seed", "fc_expiry": exp, "gps_device_id": "FX-88231045", "gps_provider": "Fleetx", "gps_verified": True,
+                "gps_last_ping": None, "verification_status": "VERIFIED", "rejection_reason": None, "doc_remarks": {},
+                "is_compliance_verified": True, "is_available": False, "current_lat": 13.0827, "current_lng": 80.2707,
+                "location_updated_at": now_iso(), "created_at": now_iso(),
+            })
+        await db.users.insert_one(u)
+
+
+async def expiry_loop():
+    while True:
+        try:
+            await run_expiry_check()
+        except Exception as exc:
+            logger.error("expiry check failed: %s", exc)
+        await asyncio.sleep(6 * 3600)
+
+
+app = FastAPI(title="TryGo API")
+
+
 @app.get("/health", include_in_schema=False)
 @app.head("/health", include_in_schema=False)
 async def health():
     return {"status": "ok"}
 
-# Create a router with the /api prefix
-api_router = APIRouter(prefix="/api")
 
-
-# Define Models
-class StatusCheck(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class StatusCheckCreate(BaseModel):
-    client_name: str
-
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
+@app.get("/api/")
 async def root():
-    return {"message": "Hello World"}
+    return {"app": "TryGo", "tagline": "Shift your Load"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks(limit: int = Query(20, ge=1, le=100)):
-    status_checks = await db.status_checks.find({}, {"_id": 0}).sort("timestamp", -1).limit(limit).to_list(limit)
-    return [StatusCheck(**status_check) for status_check in status_checks]
-
-# Include the router in the main app
-app.include_router(api_router)
+for r in (auth_router, compliance_router, loads_router, admin_router, payments_router):
+    app.include_router(r)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=["*"],
+    allow_credentials=False,
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("startup")
-async def start_index_build():
-    app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
+async def startup():
+    app.state.index_task = asyncio.create_task(ensure_indexes())
+    await seed()
+    app.state.expiry_task = asyncio.create_task(expiry_loop())
+    try:
+        await run_in_threadpool(init_storage)
+    except Exception as exc:
+        logger.error("storage init failed: %s", exc)
+
 
 @app.on_event("shutdown")
-async def shutdown_db_client():
-    app.state.index_task.cancel()  # stop a build still running before its client closes
-    with suppress(asyncio.CancelledError):
-        await app.state.index_task
+async def shutdown():
+    for t in (app.state.index_task, app.state.expiry_task):
+        t.cancel()
+        with suppress(asyncio.CancelledError):
+            await t
     client.close()

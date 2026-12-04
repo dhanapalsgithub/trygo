@@ -1,0 +1,163 @@
+{
+  "app_name": "TryGo",
+  "personality": "1 iOS-Native Clean",
+  "personality_one_liner": "High-contrast, hyper-readable utility wrapped in a crisp, iOS-native aesthetic for high-speed logistics.",
+  "color": {
+    "surface": "#FFFFFF",
+    "onSurface": "#0F172A",
+    "surfaceSecondary": "#F8FAFC",
+    "onSurfaceSecondary": "#0F172A",
+    "surfaceTertiary": "#F1F5F9",
+    "onSurfaceTertiary": "#1E293B",
+    "surfaceInverse": "#0F172A",
+    "onSurfaceInverse": "#FFFFFF",
+    "brand": "#F97316",
+    "brandPrimary": "#EA580C",
+    "onBrandPrimary": "#FFFFFF",
+    "brandSecondary": "#F97316",
+    "onBrandSecondary": "#FFFFFF",
+    "brandTertiary": "#FFEDD5",
+    "onBrandTertiary": "#C2410C",
+    "success": "#16A34A",
+    "onSuccess": "#FFFFFF",
+    "warning": "#EAB308",
+    "onWarning": "#FFFFFF",
+    "error": "#DC2626",
+    "onError": "#FFFFFF",
+    "info": "#2563EB",
+    "onInfo": "#FFFFFF",
+    "border": "#E2E8F0",
+    "borderStrong": "#CBD5E1",
+    "divider": "#E2E8F0",
+    "muted": "#64748B",
+    "onBrand": "#FFFFFF"
+  },
+  "typography": {
+    "displayFontFamily": "Plus Jakarta Sans",
+    "textFontFamily": "Plus Jakarta Sans",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Generous thumb zones to prevent mis-taps on the road. Sticky primary CTAs at bottom for critical actions. Whitespace separates dense logistical data blocks.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 6,
+    "md": 12,
+    "lg": 20,
+    "pill": 999
+  },
+  "shadow_tier": "1",
+  "navigation": "bottom_tabs",
+  "icon_set": "Lucide",
+  "glassmorphism": {
+    "enabled": "true",
+    "do's": [
+      "Apply subtle glass blur to the bottom tab bar and sticky headers to maintain context when maps or long load lists scroll underneath.",
+      "Use glass for floating action buttons (like SOS or Map Recenter)."
+    ],
+    "dont's": [
+      "Avoid glass on dense logistical data cards. Keep cards solid #F8FAFC with crisp #E2E8F0 borders for maximum contrast on the road."
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "Home",
+      "purpose": "Role-based control center: Driver sees live map and Online toggle, Shipper sees quick actions to post loads, Admin sees verification/dispatch queues.",
+      "states": {
+        "loading": "Map skeleton with centered orange spinner.",
+        "empty": "Illustration of an empty map pin with 'Ready to shift your load?'",
+        "error": "Failed to connect to GPS/Dispatch server. Retry."
+      },
+      "layout": "For drivers: Full-bleed map view underneath a floating top header (for vehicle/status) and a bottom sheet (for active trip or finding loads). For shippers: Stacked card layout with a prominent 'Book Now / Post Load' CTA anchored at the bottom."
+    },
+    {
+      "name": "Loads",
+      "purpose": "Load Board marketplace for filtering, accepting, or tracking freight.",
+      "states": {
+        "loading": "Skeleton list rows mimicking Origin -> Destination layouts.",
+        "empty": "No available loads matching your vehicle type right now. Check back later.",
+        "error": "Could not fetch load board."
+      },
+      "layout": "Segmented control at the top (Available / Active / History). Vertically scrolling list of load cards. Each card clearly displays Origin, Destination, Date, and Fare rate. Status indicators use brandTertiary badges."
+    },
+    {
+      "name": "Wallet",
+      "purpose": "Ledger and payments hub for Razorpay top-ups, commissions, and trip earnings.",
+      "states": {
+        "loading": "Skeleton for balance and ledger list.",
+        "empty": "No transactions yet.",
+        "error": "Unable to load wallet data."
+      },
+      "layout": "Large hero balance card at the top inside a brand-tinted (light orange) container. Sticky 'Top-up Wallet' primary CTA. Below, a clean chronological list of ledger entries with green (credit) and charcoal (debit) text."
+    },
+    {
+      "name": "Profile",
+      "purpose": "Account management, document compliance scanner, and language switching.",
+      "states": {
+        "loading": "Standard spinner.",
+        "empty": "N/A",
+        "error": "Failed to load profile."
+      },
+      "layout": "List-view settings format. Document compliance section is highlighted at the top for drivers (showing Pending/Verified/Expired badges for DL, RC, etc.). Language toggle (English/Tamil) styled as a segmented control."
+    },
+    {
+      "name": "Active Trip (Nested)",
+      "purpose": "Detailed trip execution interface featuring a step-by-step progress stepper, delivery OTP, and emergency SOS.",
+      "states": {
+        "loading": "Loading trip route data.",
+        "empty": "N/A",
+        "error": "Unable to sync trip status."
+      },
+      "layout": "Floating SOS button in vibrant error red (#DC2626) anchored to the bottom right. Vertical progress stepper component detailing Pickup -> Transit -> Drop-off. Delivery OTP input box appears prominently upon reaching the destination step."
+    }
+  ],
+  "images": {
+    "splash_background": {
+      "url": "https://images.unsplash.com/photo-1648500434498-5a1d4ed1e3d6?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDN8MHwxfHNlYXJjaHwxfHwlMjJvcmFuZ2UlMjBhbmQlMjB3aGl0ZSUyMGxvcnJ5JTIwdHJ1Y2slMjBpbGx1c3RyYXRpb24lMjJ8ZW58MHx8fHwxNzk2MzY3MzQ4fDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Orange and white lorry truck illustration"
+    },
+    "driver_empty_state": {
+      "url": "https://images.unsplash.com/photo-1619468129361-605ebea04b44?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2ODl8MHwxfHNlYXJjaHwxfHwlMjJibGFuayUyMG1hcCUyMGxvY2F0aW9uJTIwcGluJTIwZ3JhcGhpYyUyMnxlbnwwfHx8fDE3OTYzNjczNTN8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Blank map location pin graphic"
+    },
+    "shipper_hero_placeholder": {
+      "url": "https://images.unsplash.com/photo-1766040923580-16ad32fae8b4?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzV8MHwxfHNlYXJjaHwxfHwlMjJjYXJkYm9hcmQlMjBkZWxpdmVyeSUyMGJveGVzJTIwd2FyZWhvdXNlJTIyfGVufDB8fHx8MTc5NjM2NzM1M3ww&ixlib=rb-4.1.0&q=85",
+      "alt": "Cardboard delivery boxes warehouse"
+    }
+  },
+  "instructions_to_main_agent": [
+    "Strictly adhere to the Pure White (#FFFFFF) background and Crisp Slate Borders (#E2E8F0) constraint as defined in the personality to ensure maximum readability for drivers.",
+    "Use Vibrant Orange (#EA580C) exclusively for primary CTAs, active bottom tab highlights, and urgent load badges. Do not use generic blues.",
+    "For the bottom navigation bar, render 4 tabs: Home, Loads, Wallet, Profile. The active tab icon and label must use #EA580C.",
+    "Ensure all text is charcoal (#0F172A), avoiding default blacks or grays that wash out in sunlight.",
+    "In the Active Trip nested view, the SOS panic button must be highly prominent and accessible at a moment's notice, anchored over the map/status area.",
+    "Document compliance scanner in the Profile needs distinct visual states: Error (#DC2626) for Expired, Warning (#EAB308) for Pending, Success (#16A34A) for Verified.",
+    "Implement the 'Book Now / Post Load' sticky CTA at the bottom of the screen with a safe-area clearance for shippers, overriding content scrolling.",
+    "Cap font weights at 500 for the Plus Jakarta Sans typography. Establish hierarchy purely through font sizes (sm to 2xl)."
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "summary": "First full run. Backend: 13/13 pytest cases passed (auth OTP/register/login/lockout/reset/me, quote, manual dispatch + assign + SMS logs, full trip stages -> ARRIVED OTP -> deliver + wallet + invoice?token, SOS create/list/resolve, automated marketplace book (type mismatch 400, manual 403) with commission + ledger, compliance onboarding upload/license/vehicle/docs/GPS/queue/gps-ping/reject(reason required)/approve, unverified driver availability 403, fare rules min>max 400, expiry-check, Razorpay order 503, wallet). Frontend at 390x844 (Expo web): splash (tagline 'Shift your Load') -> login for all 3 roles, shipper Book a Load (city picker, chips, live quote, submit -> load detail Pending dispatch), admin Dispatch -> Assign sheet -> assign (toast 'Driver assigned, SMS sent'), driver online toggle, active trip stepper through all 4 stages, shipper sees 4-digit delivery OTP, driver wrong OTP error + correct OTP -> Delivered + wallet credited, Tamil switch, register with demo OTP banner, admin Verify queue -> review screen -> GPS ping (simulated) -> reject with reason / approve driver & vehicle, admin settings marketplace switch. All passed. One HIGH bug found: React Query cache not cleared on sign-out, so the previous user's data leaks into the next account's session (seen as the demo driver's licence number/expiry prefilled on a new driver's compliance form). Deprecated API: expo-router/unstable-native-tabs. Platform left in MANUAL mode.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/compliance/license, PUT /api/vehicles/{id}/documents", "issue": "doc_url / license_doc_url can be any string. The backend doesn't check that the file was uploaded by this user, so a driver could submit another user's file path."},
+      {"endpoint": "GET /api/loads/{id}/invoice?token=", "issue": "The full JWT goes in the query string, so it can leak into proxy/access logs and browser history. Consider a short-lived, invoice-scoped signed token."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Auth signOut (src/auth.tsx:40-44)", "issue": "signOut clears the token and user but never calls queryClient.clear(). Cached queries (compliance, loads, wallet, notifications) stay in memory. Steps: log in as the demo driver -> log out -> register a new driver -> the compliance screen pre-fills the demo driver's licence number TN0120190001234 and expiry 2027-12-04. compliance.tsx:64-68 keeps the stale values with `v || data...` and `setLicUrl(v ?? data.user.license_doc_url)`, so the new driver could submit someone else's licence number and scan. This leaks data between accounts.", "testID": "license-number-input", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Load detail (shipper)", "issues": ["The 'Pay advance' and 'Pay' buttons still show while Razorpay isn't configured. Tapping one only shows an error toast. Hide or disable them and show the 'Payments will be enabled once Razorpay keys are added' note, as the Wallet screen does."]},
+      {"screen": "Settings", "issues": ["The marketplace Switch hit area is 40x20, below the 44pt minimum. Wrap it in a larger Pressable or add hitSlop.", "Switching to the Automated Marketplace applies instantly, with no confirm dialog. A confirm step is advisable for a platform-wide change."]},
+      {"screen": "Login / headers", "issues": ["The language switch pills (EN 44x32, Tamil 50x32) and the 'Forgot password?' link (32 high) are under 44pt tall."]},
+      {"screen": "Load detail (driver)", "issues": ["The 76px SOS FAB covers the right part of the 'Confirm delivery' button and OTP input while scrolling. There is 110px bottom padding at full scroll, so this is low priority."]},
+      {"screen": "Shipper home (Tamil)", "issues": ["Notification titles and bodies come from the server in English and are not localised when the language is Tamil."]},
+      {"screen": "Load card / detail", "issues": ["Pickup time is shown in the device's timezone, so 09:00 IST appears as 03:30 on a UTC device. Consider always formatting in Asia/Kolkata."]}
+    ],
+    "react_native_issues": [
+      {"component": "expo-router/unstable-native-tabs", "issue": "Metro warns that `expo-router/unstable-native-tabs` is deprecated. Use `expo-router/native-tabs` instead. Reference: /app/frontend/app/(tabs)/_layout.tsx:2"}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_trygo_api.py", "/app/backend/tests/seed_ui_driver.py", "/app/backend/tests/cleanup_ui_run.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "HIGH: In src/auth.tsx signOut (and in signIn when the user changes), call queryClient.clear(). In compliance.tsx, stop seeding form state from possibly stale cached data, or key the form by user.id.",
+    "Change the import in app/(tabs)/_layout.tsx from 'expo-router/unstable-native-tabs' to 'expo-router/native-tabs'.",
+    "Hide or disable the Pay advance / Pay full buttons on load detail when /payments/razorpay/config reports payments aren't configured.",
+    "Backend: check that doc URLs passed to the compliance endpoints point to files uploaded by the same user.",
+    "Raise the touch targets for the marketplace Switch, the language pills and the 'Forgot password?' link to at least 44pt, and add a confirm dialog before switching to automated mode."
+  ],
+  "critical_code_review_comments": [
+    "src/auth.tsx signOut does not clear the React Query cache, which leaks one account's data into the next.",
+    "routes_loads.deliver: the ledger records the gross freight as a DRIVER_PAYOUT credit plus a separate COMMISSION_DEDUCTION debit. The net equals the wallet increment, which is consistent, but reports should use the net.",
+    "In manual mode, drivers on scope=available see PENDING_ADMIN loads (read-only). Confirm this is intended.",
+    "All files are under 700 lines. The frontend reads EXPO_PUBLIC_BACKEND_URL from env, and _id is excluded in responses."
+  ],
+  "updated_files": ["/app/backend/tests/test_trygo_api.py", "/app/backend/tests/seed_ui_driver.py", "/app/backend/tests/cleanup_ui_run.py"],
+  "success_rate": {"backend": "100% (13/13)", "frontend": "95% (all flows work; 1 HIGH cache-leak bug)"},
+  "seed_data_creation": "TEST_ users, loads and vehicles were created and then deleted by id. The demo driver's wallet was credited by test deliveries and restored to 0 with $inc. The demo vehicle availability was set back to offline. Platform mode was reset to manual. Small 1x1 PNG test uploads remain in file storage. Fare rule MINI_TRUCK was re-saved with its original values.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with: EXPO_PUBLIC_BACKEND_URL=<url> pytest /app/backend/tests/test_trygo_api.py -n0 (must be serial: the marketplace test toggles global mode). The fixture cleans up by id and restores the demo driver's wallet. Decision body is {approve: bool, reason}. Razorpay order body is {purpose: WALLET_TOPUP|BOOKING_ADVANCE|FULL_FREIGHT, ...}. Tab testIDs: tab-home/tab-loads/tab-verify/tab-wallet/tab-profile. Deep-linking to /verify shows home, so click tab-verify instead.",
+  "rca_of_issue": "Cross-account data leak: QueryClient is a module singleton (src/query-client.ts), and signOut only resets the auth state. The new user's screens mount with the old ['compliance'] / ['loads'] cache. compliance.tsx's useEffect copies the stale values into local state on first render and never overwrites them, because of the `v || ...` guards. Fix: queryClient.clear() on sign-out/sign-in."
+}
