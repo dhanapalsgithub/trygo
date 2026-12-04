@@ -1,4 +1,3 @@
-"""Shared core: database, auth helpers, SMS, object storage, fare engine, geo."""
 import hashlib
 import logging
 import math
@@ -14,22 +13,41 @@ import requests
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from motor.motor_asyncio import AsyncIOMotorClient
 from starlette.concurrency import run_in_threadpool
+import asyncpg
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 log = logging.getLogger("trygo")
-client = AsyncIOMotorClient(os.environ["MONGO_URL"])
-db = client[os.environ["DB_NAME"]]
+
+# Neon PostgreSQL Database Connection Pool (statement_cache_size=0 சேர்த்து கேச்சிங் பிழை தவிர்க்கப்பட்டுள்ளது)
+DATABASE_URL = os.environ.get("DATABASE_URL")
+db_pool = None
+
+async def init_db():
+    global db_pool
+    if not db_pool and DATABASE_URL:
+        db_pool = await asyncpg.create_pool(DATABASE_URL, statement_cache_size=0)
+
+async def get_db():
+    if not db_pool:
+        await init_db()
+    return db_pool
 
 JWT_SECRET = os.environ["JWT_SECRET"]
 JWT_ALG = "HS256"
 JWT_DAYS = 7
 
 ROLES = ("ADMIN", "SHIPPER", "DRIVER")
+USER_PROJ = {}
 
+# ரவுட்டர்களில் உள்ள பழைய 'db' இறக்குமதிப் பிழையைத் தவிர்க்க
+class DummyDB:
+    def __getattr__(self, name):
+        raise HTTPException(500, f"Please update route to use async pool connection instead of direct db.{name}")
+
+db = DummyDB()
 
 # ---------------------------------------------------------------- utils
 def now() -> datetime:
@@ -95,7 +113,6 @@ def make_token(user: dict) -> str:
     )
 
 
-USER_PROJ = {"_id": 0, "password_hash": 0}
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -107,10 +124,16 @@ async def current_user(request: Request, creds: HTTPAuthorizationCredentials | N
         claims = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG], options={"require": ["sub", "exp"]})
     except jwt.PyJWTError:
         raise HTTPException(401, "Session expired, please log in again")
-    user = await db.users.find_one({"id": claims["sub"]}, USER_PROJ)
-    if not user or user.get("disabled"):
+    
+    pool = await get_db()
+    async with pool.acquire() as connection:
+        user_record = await connection.fetchrow(
+            "SELECT id, role, phone, disabled FROM users WHERE id = $1", claims["sub"]
+        )
+    
+    if not user_record or user_record["disabled"]:
         raise HTTPException(401, "Account not found")
-    return user
+    return dict(user_record)
 
 
 def require_roles(*roles: str):
@@ -135,8 +158,10 @@ DEFAULT_SETTINGS = {
 
 
 async def get_settings() -> dict:
-    s = await db.platform_settings.find_one({"id": "global"}, {"_id": 0})
-    return {**DEFAULT_SETTINGS, **(s or {})}
+    pool = await get_db()
+    async with pool.acquire() as connection:
+        s = await connection.fetchrow("SELECT * FROM platform_settings WHERE id = 'global'")
+    return {**DEFAULT_SETTINGS, **(dict(s) if s else {})}
 
 
 # ---------------------------------------------------------------- fare engine
@@ -151,10 +176,12 @@ VEHICLE_TYPES = [r["vehicle_type"] for r in DEFAULT_FARE_RULES]
 
 
 async def get_fare_rule(vehicle_type: str) -> dict:
-    rule = await db.fare_rules.find_one({"vehicle_type": vehicle_type}, {"_id": 0})
+    pool = await get_db()
+    async with pool.acquire() as connection:
+        rule = await connection.fetchrow("SELECT * FROM fare_rules WHERE vehicle_type = $1", vehicle_type)
     if not rule:
         raise HTTPException(400, "Unknown vehicle type")
-    return rule
+    return dict(rule)
 
 
 def compute_fare(rule: dict, km: float) -> dict:
@@ -171,7 +198,7 @@ def compute_fare(rule: dict, km: float) -> dict:
     }
 
 
-# ---------------------------------------------------------------- geo (basic setup until Google Maps key is added)
+# ---------------------------------------------------------------- geo
 CITIES = [
     ("Chennai", 13.0827, 80.2707), ("Coimbatore", 11.0168, 76.9558), ("Madurai", 9.9252, 78.1198),
     ("Tiruchirappalli", 10.7905, 78.7047), ("Salem", 11.6643, 78.1460), ("Tirunelveli", 8.7139, 77.7567),
@@ -200,54 +227,60 @@ def road_distance_km(lat1, lng1, lat2, lng2) -> float:
     dp, dl = math.radians(lat2 - lat1), math.radians(lng2 - lng1)
     a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     straight = 2 * r * math.asin(math.sqrt(a))
-    return round(max(straight * 1.3, 5.0), 1)  # 1.3 road factor
+    return round(max(straight * 1.3, 5.0), 1)
 
 
 def travel_hours(km: float) -> float:
-    return round(km / 40.0, 1)  # avg loaded-truck speed
+    return round(km / 40.0, 1)
 
 
-# ---------------------------------------------------------------- SMS (Twilio)
+# ---------------------------------------------------------------- SMS & Storage
 def twilio_configured() -> bool:
     return all(os.environ.get(k) for k in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER"))
 
 
 async def send_sms(phone: str, body: str, kind: str = "ALERT", log_body: str | None = None) -> str:
-    """Send via Twilio when configured, always log to sms_logs. Returns SENT / FAILED / LOGGED."""
     settings = await get_settings()
     status, error = "LOGGED", None
     if phone and twilio_configured() and settings.get("sms_gateway_active", True):
         try:
             from twilio.rest import Client
-
             def _send():
                 c = Client(os.environ["TWILIO_ACCOUNT_SID"], os.environ["TWILIO_AUTH_TOKEN"])
                 return c.messages.create(to=phone, from_=os.environ["TWILIO_PHONE_NUMBER"], body=body).sid
-
             await run_in_threadpool(_send)
             status = "SENT"
-        except Exception as exc:  # gateway errors must never break the business flow
+        except Exception as exc:
             status, error = "FAILED", str(exc)[:300]
             log.warning("SMS to %s failed: %s", phone, error)
-    await db.sms_logs.insert_one({
-        "id": new_id(), "recipient_phone": phone, "message_body": log_body or body, "kind": kind,
-        "status": status, "error": error, "sent_at": now_iso(),
-    })
+    
+    pool = await get_db()
+    async with pool.acquire() as connection:
+        await connection.execute(
+            "INSERT INTO sms_logs (id, recipient_phone, message_body, kind, status, error, sent_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            new_id(), phone, log_body or body, kind, status, error, now_iso()
+        )
     return status
 
 
 async def notify(user_id: str, title: str, body: str, load_id: str | None = None):
-    await db.notifications.insert_one({
-        "id": new_id(), "user_id": user_id, "title": title, "body": body, "load_id": load_id,
-        "read": False, "created_at": now_iso(),
-    })
+    pool = await get_db()
+    async with pool.acquire() as connection:
+        await connection.execute(
+            "INSERT INTO notifications (id, user_id, title, body, load_id, read, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            new_id(), user_id, title, body, load_id, False, now_iso()
+        )
 
 
 async def admin_phones() -> list[str]:
     s = await get_settings()
     phones = {s.get("admin_alert_phone")}
-    async for a in db.users.find({"role": "ADMIN"}, {"phone": 1, "_id": 0}):
-        phones.add(a["phone"])
+    pool = await get_db()
+    async with pool.acquire() as connection:
+        rows = await connection.fetch("SELECT phone FROM users WHERE role = 'ADMIN'")
+    for r in rows:
+        if r["phone"]:
+            phones.add(r["phone"])
     return [p for p in phones if p]
 
 
@@ -262,7 +295,7 @@ def init_storage() -> str:
     global _storage_key
     if _storage_key:
         return _storage_key
-    resp = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": os.environ["EMERGENT_LLM_KEY"]}, timeout=30)
+    resp = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": os.environ.get("EMERGENT_LLM_KEY")}, timeout=30)
     resp.raise_for_status()
     _storage_key = resp.json()["storage_key"]
     return _storage_key

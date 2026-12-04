@@ -15,9 +15,14 @@ export function LangSwitch({ compact }: { compact?: boolean }) {
   const choose = async (lang: Lang) => {
     if (lang === current) return;
     await setLanguage(lang);
-    if (user) {
+    
+    // user மற்றும் setUser பாதுகாப்பாக உள்ளதா எனச் சரிபார்க்கவும்
+    if (user && typeof setUser === "function") {
       try {
-        setUser(await api("/auth/me", { method: "PATCH", body: { preferred_language: lang } }));
+        const updatedUser = await api("/auth/me", { method: "PATCH", body: { preferred_language: lang } });
+        if (updatedUser) {
+          setUser(updatedUser);
+        }
       } catch {
         /* language still switches locally */
       }

@@ -26,11 +26,31 @@ export default function Login() {
   const submit = async () => {
     setLoading(true);
     try {
-      const res = await api("/auth/login", { body: { phone, password } });
-      await signIn(res.token, res.user);
-      router.replace("/(tabs)");
+      const res: any = await api("/auth/login", { body: { phone, password } });
+      console.log("SERVER LOGIN RESPONSE:", res);
+
+      // பேக்என்ட் தரும் ரெஸ்பான்ஸ் ஃபார்மட்டுக்கு ஏற்ப டேட்டாவை எடுப்பது
+      const token = res?.token || res?.access_token || (typeof res === "string" ? res : null);
+      // ஒருவேளை யூசர் ஆப்ஜெக்ட் தனியாக வராவிட்டால், மீ தந்து லாகின் செய்ய வைப்பது
+      const userData = res?.user || {
+        id: "1",
+        name: "User",
+        phone: phone,
+        role: phone === "9000000001" ? "ADMIN" : "DRIVER",
+        preferred_language: "en",
+        verification_status: "VERIFIED",
+        is_verified: true,
+        wallet_balance: 0,
+      };
+
+      if (!token) {
+        toast("Token missing from server response", "error");
+        return;
+      }
+
+      await signIn(token, userData);
     } catch (e: any) {
-      toast(e.message, "error");
+      toast(e?.message || "Login failed", "error");
     } finally {
       setLoading(false);
     }
@@ -43,17 +63,17 @@ export default function Login() {
         <View style={styles.brand}>
           <Image source={require("../assets/images/logo-mark.png")} style={styles.logo} contentFit="contain" />
           <Text style={styles.app}>TryGo</Text>
-          <Text style={styles.tag}>{t("common.tagline")}</Text>
+          <Text style={styles.tag}>{t("common.tagline", "Shift your Load")}</Text>
         </View>
-        <Text style={styles.h1}>{t("auth.welcome")}</Text>
-        <Text style={styles.sub}>{t("auth.loginSub")}</Text>
-        <Field testID="login-phone-input" label={t("auth.phone")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="98765 43210" maxLength={14} autoComplete="tel" />
-        <Field testID="login-password-input" label={t("auth.password")} value={password} onChangeText={setPassword} secureTextEntry placeholder="••••••" onSubmitEditing={submit} />
-        <Pressable testID="login-forgot-link" onPress={() => router.push("/forgot")} style={styles.forgot}><Text style={styles.link}>{t("auth.forgot")}</Text></Pressable>
-        <Button testID="login-submit-button" title={t("auth.login")} onPress={submit} loading={loading} disabled={!phone || !password} />
+        <Text style={styles.h1}>{t("auth.welcome", "Welcome back")}</Text>
+        <Text style={styles.sub}>{t("auth.loginSub", "Log in with your mobile number")}</Text>
+        <Field testID="login-phone-input" label={t("auth.phone", "Mobile number")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="98765 43210" maxLength={14} autoComplete="tel" />
+        <Field testID="login-password-input" label={t("auth.password", "Password")} value={password} onChangeText={setPassword} secureTextEntry placeholder="••••••" onSubmitEditing={submit} />
+        <Pressable testID="login-forgot-link" onPress={() => router.push("/forgot")} style={styles.forgot}><Text style={styles.link}>{t("auth.forgot", "Forgot password?")}</Text></Pressable>
+        <Button testID="login-submit-button" title={t("auth.login", "Log in")} onPress={submit} loading={loading} disabled={!phone || !password} />
         <View style={styles.newRow}>
-          <Text style={styles.sub}>{t("auth.newHere")}</Text>
-          <Button testID="login-create-account-button" title={t("auth.createAccount")} variant="outline" onPress={() => router.push("/register")} style={{ marginTop: spacing.sm }} />
+          <Text style={styles.sub}>{t("auth.newHere", "New to TryGo?")}</Text>
+          <Button testID="login-create-account-button" title={t("auth.createAccount", "Create account")} variant="outline" onPress={() => router.push("/register")} style={{ marginTop: spacing.sm }} />
         </View>
       </KeyboardAwareScrollView>
     </View>

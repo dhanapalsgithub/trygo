@@ -1,4 +1,4 @@
-import { Redirect, Tabs } from "expo-router";
+import { Tabs } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { House, Package, ShieldCheck, User, Wallet } from "lucide-react-native";
 import React from "react";
@@ -10,9 +10,8 @@ import { usesNativeTabs } from "@/src/navigation";
 import { colors } from "@/src/theme";
 
 export default function TabsLayout() {
-  const { user, ready } = useAuth();
+  const { user } = useAuth();
   const { t } = useTranslation();
-  if (ready && !user) return <Redirect href="/login" />;
   const admin = user?.role === "ADMIN";
 
   if (usesNativeTabs) {

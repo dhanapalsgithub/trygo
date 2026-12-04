@@ -57,7 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const me = await api<User>("/auth/me");
           setUser(me);
           setTok(t);
-          if (me.preferred_language) await setLanguage(me.preferred_language);
+          if (me?.preferred_language) await setLanguage(me.preferred_language);
         } catch {
           await setToken(null);
         }
@@ -71,7 +71,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await setToken(t);
     setTok(t);
     setUser(u);
-    if (u.preferred_language) await setLanguage(u.preferred_language);
+    if (u?.preferred_language) await setLanguage(u.preferred_language);
   }, []);
 
   const refresh = useCallback(async () => {
