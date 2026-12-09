@@ -1,6 +1,6 @@
 import { storage } from "@/src/utils/storage";
 
-export const BASE = process.env.EXPO_PUBLIC_BACKEND_URL as string;
+export const BASE = process.env.EXPO_PUBLIC_BACKEND_URL || "http://localhost:8000";
 const TOKEN_KEY = "auth_token";
 
 let memToken: string | null = null;
