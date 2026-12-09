@@ -18,6 +18,7 @@ from routes_payments import router as payments_router
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
+
 async def ensure_tables() -> None:
     """Create necessary PostgreSQL tables safely with automatic pool reset on cache mismatch."""
     global db_pool
@@ -40,7 +41,15 @@ async def ensure_tables() -> None:
                         created_at TEXT
                     );
                 """)
-                
+
+                await conn.execute("""
+                    CREATE TABLE IF NOT EXISTS login_attempts (
+                        phone TEXT PRIMARY KEY,
+                        fail_count INTEGER DEFAULT 0,
+                        locked_until TEXT
+                    );
+                """)
+
                 await conn.execute("""
                     CREATE TABLE IF NOT EXISTS vehicles (
                         id TEXT PRIMARY KEY,
@@ -132,6 +141,7 @@ async def ensure_tables() -> None:
                     continue
             raise exc
 
+
 async def seed() -> None:
     pool = await get_db()
     async with pool.acquire() as conn:
@@ -140,8 +150,8 @@ async def seed() -> None:
             INSERT INTO platform_settings (id, is_automated_marketplace, default_commission_percent, advance_percent, razorpay_mode, sms_gateway_active, admin_alert_phone, updated_at)
             VALUES ('global', $1, $2, $3, $4, $5, $6, $7)
             ON CONFLICT (id) DO NOTHING;
-        """, DEFAULT_SETTINGS["is_automated_marketplace"], DEFAULT_SETTINGS["default_commission_percent"], 
-             DEFAULT_SETTINGS["advance_percent"], DEFAULT_SETTINGS["razorpay_mode"], 
+        """, DEFAULT_SETTINGS["is_automated_marketplace"], DEFAULT_SETTINGS["default_commission_percent"],
+             DEFAULT_SETTINGS["advance_percent"], DEFAULT_SETTINGS["razorpay_mode"],
              DEFAULT_SETTINGS["sms_gateway_active"], DEFAULT_SETTINGS["admin_alert_phone"], now_iso())
 
         # Seed default fare rules
@@ -150,22 +160,22 @@ async def seed() -> None:
                 INSERT INTO fare_rules (id, vehicle_type, label, capacity_tons, base_fare, per_km_rate, min_fare_cap, max_fare_cap, waiting_charge_per_hour, updated_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                 ON CONFLICT (vehicle_type) DO NOTHING;
-            """, new_id(), r["vehicle_type"], r["label"], r["capacity_tons"], r["base_fare"], 
+            """, new_id(), r["vehicle_type"], r["label"], r["capacity_tons"], r["base_fare"],
                  r["per_km_rate"], r["min_fare_cap"], r["max_fare_cap"], r["waiting_charge_per_hour"], now_iso())
 
         admin_phone = os.environ.get("ADMIN_PHONE", "+919000000001")
         admin_pw = os.environ.get("ADMIN_PASSWORD", "Admin@123")
-        
+
         existing = await conn.fetchrow("SELECT * FROM users WHERE phone = $1", admin_phone)
         if not existing:
             admin_doc = new_user_doc("TryGo Admin", admin_phone, "ADMIN", admin_pw)
             await conn.execute("""
                 INSERT INTO users (id, name, phone, role, password_hash, verification_status, is_verified, disabled, created_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            """, admin_doc["id"], admin_doc["name"], admin_doc["phone"], admin_doc["role"], 
-                 admin_doc["password_hash"], admin_doc["verification_status"], admin_doc["is_verified"], 
+            """, admin_doc["id"], admin_doc["name"], admin_doc["phone"], admin_doc["role"],
+                 admin_doc["password_hash"], admin_doc["verification_status"], admin_doc["is_verified"],
                  admin_doc["disabled"], admin_doc["created_at"])
-        
+
         # Demo accounts
         demo = [("Ravi Traders", "+919000000002", "SHIPPER", "Shipper@123"), ("Murugan K", "+919000000003", "DRIVER", "Driver@123")]
         for name, phone, role, pw in demo:
@@ -227,6 +237,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 @app.on_event("startup")
 async def startup():
     global db_pool
@@ -252,6 +263,8 @@ async def startup():
         await run_in_threadpool(init_storage)
     except Exception as exc:
         logger.error("storage init failed: %s", exc)
+
+
 @app.on_event("shutdown")
 async def shutdown():
     if hasattr(app.state, "expiry_task") and app.state.expiry_task:
@@ -261,3 +274,8 @@ async def shutdown():
     pool = await get_db()
     if pool:
         await pool.close()
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True)
